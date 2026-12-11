@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="초대질량 블랙홀의 중력 렌즈, 강착원반, 시간 지연을 넘어 사건의 지평선과 특이점까지 스크롤로 항해하는 인터랙티브 우주 체험 웹사이트입니다.">
+  <meta name="theme-color" content="#030407">
+  <title>블랙홀 여행</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#field-notes">과학 해설로 건너뛰기</a>
+
+  <!-- 전체 화면 실시간 블랙홀 캔버스 레이어 -->
+  <div id="viewport-stage" class="viewport-stage" aria-hidden="true">
+    <canvas id="gl-canvas" class="stage-canvas"></canvas>
+    <canvas id="photon-canvas" class="stage-canvas photon-canvas"></canvas>
+    <div id="horizon-flash" class="horizon-flash"></div>
+  </div>
+
+  <!-- 상단 보더리스 단일 행 헤더 -->
+  <header id="topbar" class="topbar">
+    <a href="#stage-1" id="brand-link" class="brand">블랙홀 여행</a>
+    <div class="topbar-controls" role="toolbar" aria-label="화면 및 음향 설정">
+      <button type="button" id="toggle-sound" class="control-switch" role="switch" aria-checked="false" title="우주 사운드 켜기 또는 끄기 (M)">
+        <span class="switch-dot" aria-hidden="true"></span>
+        <span class="switch-label">사운드</span>
+      </button>
+      <button type="button" id="toggle-notes" class="control-switch" role="switch" aria-checked="true" title="과학 해설 카드 표시 또는 숨기기 (I)">
+        <span class="switch-dot" aria-hidden="true"></span>
+        <span class="switch-label">해설</span>
+      </button>
+      <button type="button" id="toggle-motion" class="control-switch" role="switch" aria-checked="false" title="모션 줄이기 켜기 또는 끄기 (R)">
+        <span class="switch-dot" aria-hidden="true"></span>
+        <span class="switch-label">모션 줄이기</span>
+      </button>
+      <button type="button" id="toggle-hud" class="control-switch" role="switch" aria-checked="true" title="계기판 표시 또는 숨기기 (H)">
+        <span class="switch-dot" aria-hidden="true"></span>
+        <span class="switch-label">계기판</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 오프닝 풀블리드 히어로 오버레이 (y = 0) -->
+  <section id="hero-overlay" class="hero-overlay" aria-label="항해 시작">
+    <div class="hero-content">
+      <h1 class="hero-title">블랙홀 여행</h1>
+      <p class="hero-copy">초대질량 블랙홀의 중력 렌즈와 시간 지연을 지나 사건의 지평선까지 직접 항해합니다.</p>
+      <button type="button" id="start-voyage" class="primary-action">항해 시작</button>
+    </div>
+  </section>
+
+  <!-- 실시간 상대론적 텔레메트리 HUD -->
+  <aside id="telemetry-hud" class="telemetry-hud" aria-label="실시간 상대론적 항해 계기판">
+    <dl class="telemetry-grid">
+      <div class="telemetry-item">
+        <dt class="telemetry-label">중심 거리</dt>
+        <dd class="telemetry-value">
+          <span id="hud-radius">50.00 r<sub>s</sub></span>
+          <span id="hud-distance-sub" class="telemetry-sub">147.66억 km</span>
+        </dd>
+      </div>
+      <div class="telemetry-item">
+        <dt class="telemetry-label">탈출 속도</dt>
+        <dd class="telemetry-value">
+          <span id="hud-velocity">0.141 c</span>
+          <span id="hud-velocity-sub" class="telemetry-sub">안전 궤도</span>
+        </dd>
+      </div>
+      <div class="telemetry-item">
+        <dt class="telemetry-label">시간 지연</dt>
+        <dd class="telemetry-value">
+          <span id="hud-dilation">1.01×</span>
+          <span id="hud-dilation-sub" class="telemetry-sub">지구 대비 비율</span>
+        </dd>
+      </div>
+      <div class="telemetry-item telemetry-clock">
+        <dt class="telemetry-label">선내 경과</dt>
+        <dd id="hud-ship-time" class="telemetry-value">00:00:00</dd>
+      </div>
+      <div class="telemetry-item telemetry-clock">
+        <dt class="telemetry-label">지구 경과</dt>
+        <dd id="hud-earth-time" class="telemetry-value">00:00:00</dd>
+      </div>
+    </dl>
+  </aside>
+
+  <!-- 현재 구간 과학 해설 패널 -->
+  <aside id="field-notes" class="field-notes" aria-label="구간별 과학 해설">
+    <div class="field-notes-header">
+      <h2 id="stage-title" class="stage-title">외곽 관측 궤도</h2>
+      <button type="button" id="mobile-notes-toggle" class="sheet-toggle" aria-expanded="false" aria-controls="field-notes-body">펼치기</button>
+    </div>
+    <div id="field-notes-body" class="field-notes-body">
+      <p id="stage-desc-1" class="stage-copy"></p>
+      <p id="stage-desc-2" class="stage-copy"></p>
+      <p id="stage-formula" class="stage-formula"></p>
+      <p id="photon-status" class="photon-status" hidden></p>
+    </div>
+  </aside>
+
+  <!-- 우측 6구간 네비게이션 레일 -->
+  <nav id="stage-rail" class="stage-rail" aria-label="항해 구간 이동">
+    <ol id="stage-rail-list" class="stage-rail-list"></ol>
+  </nav>
+
+  <!-- Stage 6 특이점 도달 완주 오버레이 -->
+  <section id="singularity-overlay" class="singularity-overlay" aria-label="항해 완주 요약" hidden>
+    <div class="singularity-content">
+      <h2 class="singularity-title">특이점에 도달했습니다</h2>
+      <p class="singularity-copy">시공간의 곡률이 무한대로 수렴하는 지점입니다. 외곽 궤도로 돌아가 블랙홀의 물리 법칙을 다시 탐험할 수 있습니다.</p>
+      <dl class="singularity-summary">
+        <div class="summary-row">
+          <dt>선내 총 경과 시간</dt>
+          <dd id="summary-ship-time">00:00:00</dd>
+        </div>
+        <div class="summary-row">
+          <dt>지구 누적 경과 시간</dt>
+          <dd id="summary-earth-time">00:00:00</dd>
+        </div>
+        <div class="summary-row">
+          <dt>관측 최대 시간 지연</dt>
+          <dd id="summary-max-dilation">1.01×</dd>
+        </div>
+      </dl>
+      <button type="button" id="return-orbit" class="primary-action">외곽 궤도로 귀환</button>
+    </div>
+  </section>
+
+  <!-- 연속 스크롤 항해 트랙 (6개 시맨틱 랜드마크) -->
+  <main id="voyage-track" class="voyage-track" aria-label="블랙홀 항해 스크롤 경로">
+    <section id="stage-1" class="track-section" data-stage="0" aria-label="외곽 관측 궤도"></section>
+    <section id="stage-2" class="track-section" data-stage="1" aria-label="강착원반 진입"></section>
+    <section id="stage-3" class="track-section" data-stage="2" aria-label="광자구와 아인슈타인 링"></section>
+    <section id="stage-4" class="track-section" data-stage="3" aria-label="시간 지연의 경계"></section>
+    <section id="stage-5" class="track-section" data-stage="4" aria-label="사건의 지평선 돌파"></section>
+    <section id="stage-6" class="track-section track-section-final" data-stage="5" aria-label="조석력과 특이점"></section>
+  </main>
+
+  <!-- 구간 전환 시 1회만 갱신되는 스크린 리더 안내 -->
+  <div id="stage-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+  <script defer src="js/physics.js"></script>
+  <script defer src="js/stages.js"></script>
+  <script defer src="js/shaders.js"></script>
+  <script defer src="js/renderer.js"></script>
+  <script defer src="js/audio.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>
