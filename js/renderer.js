@@ -104,6 +104,7 @@
         progress: gl.getUniformLocation(program, 'u_progress'),
         radius: gl.getUniformLocation(program, 'u_radius'),
         mouse: gl.getUniformLocation(program, 'u_mouse'),
+        steer: gl.getUniformLocation(program, 'u_steer'),
         reducedMotion: gl.getUniformLocation(program, 'u_reducedMotion'),
         quality: gl.getUniformLocation(program, 'u_quality')
       };
@@ -168,8 +169,8 @@
       if (!ctx2d) return;
       var w = width;
       var h = height;
-      var cx = w * 0.5 + state.mouseX * w * 0.03;
-      var cy = h * 0.5 + state.mouseY * h * 0.03;
+      var cx = w * 0.5 + state.mouseX * w * 0.03 - (state.steerX || 0) * 0.7 * w * 0.5;
+      var cy = h * 0.5 + state.mouseY * h * 0.03 + (state.steerY || 0) * 0.55 * h * 0.5;
       var minDim = Math.min(w, h);
       var p = state.progress;
       var motion = state.reducedMotion ? 0.15 : 1.0;
@@ -269,12 +270,24 @@
       }
     }
 
+    // 조향(steer)으로 이동한 블랙홀 중심의 화면 좌표 (CSS px)
+    var lastSteer = { x: 0, y: 0 };
+    function getCenter() {
+      var vw = window.innerWidth || 1;
+      var vh = window.innerHeight || 1;
+      return {
+        x: vw * 0.5 - lastSteer.x * 0.7 * vw * 0.5,
+        y: vh * 0.5 + lastSteer.y * 0.55 * vh * 0.5
+      };
+    }
+
     // Stage 3 광자 발사: 2D 슈바르츠실트 측지선 적분
     function spawnPhoton(startX, startY, targetX, targetY) {
       var vw = window.innerWidth || 1;
       var vh = window.innerHeight || 1;
-      var cx = vw * 0.5;
-      var cy = vh * 0.5;
+      var center0 = getCenter();
+      var cx = center0.x;
+      var cy = center0.y;
       var minDim = Math.min(vw, vh);
 
       // 현재 Stage 3 블랙홀 그림자에 맞춘 시뮬레이션 슈바르츠실트 반지름(px)
@@ -343,8 +356,9 @@
       if (!photonCtx) return;
       var vw = window.innerWidth || 1;
       var vh = window.innerHeight || 1;
-      var cx = vw * 0.5;
-      var cy = vh * 0.5;
+      var center = getCenter();
+      var cx = center.x;
+      var cy = center.y;
       var maxEscape = Math.hypot(vw, vh) * 0.72;
 
       photonCtx.clearRect(0, 0, vw, vh);
@@ -451,6 +465,8 @@
 
     function render(state, dt, nowMs) {
       updateAdaptiveQuality(nowMs);
+      lastSteer.x = state.steerX || 0;
+      lastSteer.y = state.steerY || 0;
 
       if (mode === 'webgl2' && gl && program) {
         gl.useProgram(program);
@@ -460,6 +476,7 @@
         gl.uniform1f(uniforms.progress, state.progress);
         gl.uniform1f(uniforms.radius, state.rRs);
         gl.uniform2f(uniforms.mouse, state.mouseX, state.mouseY);
+        gl.uniform2f(uniforms.steer, state.steerX || 0, state.steerY || 0);
         gl.uniform1f(uniforms.reducedMotion, state.reducedMotion ? 1.0 : 0.0);
         gl.uniform1f(uniforms.quality, quality);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -484,6 +501,7 @@
       resize: resize,
       render: render,
       spawnPhoton: spawnPhoton,
+      getCenter: getCenter,
       clearPhotons: clearPhotons,
       getMode: function () {
         return mode;

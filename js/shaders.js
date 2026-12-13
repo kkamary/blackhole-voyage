@@ -32,6 +32,7 @@ uniform float u_time;
 uniform float u_progress;
 uniform float u_radius;
 uniform vec2 u_mouse;
+uniform vec2 u_steer;
 uniform float u_reducedMotion;
 uniform float u_quality;
 
@@ -198,7 +199,7 @@ vec3 acesToneMap(vec3 x) {
 }
 
 // 사건의 지평선 내부 (Stage 5~6): Sky Circle 수축 + 조석 스파게티화
-vec3 renderInterior(vec2 uvCentered, float progress, float rotTime, vec2 mouse) {
+vec3 renderInterior(vec2 uvCentered, float progress, float rotTime, vec2 mouse, vec2 halfExt) {
   float interiorT = smoothstep(0.76, 1.0, progress);
   float spaghetti = smoothstep(0.88, 0.99, progress);
   float singularityFade = smoothstep(0.955, 1.0, progress);
@@ -209,7 +210,7 @@ vec3 renderInterior(vec2 uvCentered, float progress, float rotTime, vec2 mouse) 
   p.y *= mix(1.0, 0.46, spaghetti);
 
   // 마우스 시점 미세 회전
-  vec2 skyCenter = vec2(mouse.x * 0.22, 0.08 + mouse.y * 0.18);
+  vec2 skyCenter = vec2(mouse.x * 0.22, 0.08 + mouse.y * 0.18) - u_steer * vec2(0.7, 0.55) * halfExt;
   vec2 rel = p - skyCenter;
   float dist = length(rel);
 
@@ -256,6 +257,8 @@ vec3 renderInterior(vec2 uvCentered, float progress, float rotTime, vec2 mouse) 
 void main() {
   vec2 res = max(u_resolution, vec2(1.0));
   vec2 uv = (gl_FragCoord.xy - 0.5 * res) / min(res.x, res.y);
+  // 화면 반폭·반높이 (uv 단위): 조향 시 블랙홀이 화면 밖으로 나가지 않게 하는 기준
+  vec2 halfExt = 0.5 * res / min(res.x, res.y);
   float motionScale = mix(1.0, 0.14, u_reducedMotion);
   float rotTime = u_time * motionScale;
 
@@ -272,7 +275,7 @@ void main() {
     float stage2Focus = smoothstep(0.10, 0.26, u_progress) * (1.0 - smoothstep(0.45, 0.62, u_progress));
     float basePitch = mix(0.21, 0.31, stage2Focus) + mix(0.0, -0.14, smoothstep(0.42, 0.74, u_progress));
     float pitch = clamp(basePitch + u_mouse.y * mix(0.16, 0.36, stage2Focus), -0.58, 0.68);
-    float yaw = u_mouse.x * 0.28 + sin(rotTime * 0.08) * 0.03 * (1.0 - u_reducedMotion);
+    float yaw = u_mouse.x * 0.28 + u_steer.x * 0.45 + sin(rotTime * 0.08) * 0.03 * (1.0 - u_reducedMotion);
 
     vec3 camPos = vec3(
       sin(yaw) * cos(pitch),
@@ -291,7 +294,9 @@ void main() {
     float aspect = res.x / res.y;
     float portraitAdjust = aspect < 0.85 ? mix(1.22, 1.0, clamp((aspect - 0.45) / 0.40, 0.0, 1.0)) : 1.0;
     float fovScale = mix(0.88, 1.18, blueshift) * portraitAdjust;
-    vec3 rayDir = normalize(forward + (uv.x * right + uv.y * up) * fovScale);
+    // 조향 시선 오프셋: 클릭 방향을 바라보도록 시선을 틀어 블랙홀·성단이 반대편으로 흘러감
+    vec2 look = u_steer * vec2(0.7, 0.55) * halfExt * fovScale;
+    vec3 rayDir = normalize(forward + (uv.x * right + uv.y * up) * fovScale + look.x * right + look.y * up);
 
     // 슈바르츠실트 영측지선 (Null Geodesic) 3D 레이마칭
     // d^2(pos)/dlambda^2 = -1.5 * RS * |pos x dir|^2 * pos / r^5
@@ -374,7 +379,7 @@ void main() {
 
   vec3 finalCol = exteriorCol;
   if (insideMix > 0.001) {
-    vec3 interiorCol = renderInterior(uv, u_progress, rotTime, u_mouse);
+    vec3 interiorCol = renderInterior(uv, u_progress, rotTime, u_mouse, halfExt);
     finalCol = mix(exteriorCol, interiorCol, insideMix);
   }
 

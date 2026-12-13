@@ -63,6 +63,11 @@
       targetMouseY: 0,
       mouseX: 0,
       mouseY: 0,
+      // 클릭·터치 조향: 우주선은 고정, 카메라 시점(배경)이 클릭 방향으로 돈다
+      targetSteerX: 0,
+      targetSteerY: 0,
+      steerX: 0,
+      steerY: 0,
       time: 0,
       shipSeconds: 0,
       earthSeconds: 0,
@@ -94,6 +99,7 @@
     }
 
     var renderer = BV.createRenderer(glCanvas, photonCanvas, handlePhotonOutcome);
+    var ship = BV.createShip ? BV.createShip(document.getElementById('ship-layer')) : null;
 
     // 우측 Stage Rail 동적 구성
     var railButtons = [];
@@ -308,6 +314,8 @@
       state.wasInsideHorizon = false;
       document.body.classList.remove('voyage-active');
       renderer.clearPhotons();
+      state.targetSteerX = 0;
+      state.targetSteerY = 0;
       scrollToProgress(0);
     });
 
@@ -399,6 +407,41 @@
       dragStart = null;
     });
 
+    // 빈 우주 공간 짧은 클릭·탭 → 카메라 시점을 그 방향으로 조향 (우주선은 중앙 하단 고정)
+    // 12px 이상 드래그·스크롤 스와이프는 제외, Stage 3에서는 클릭이 광자 발사 전용
+    var tapStart = null;
+
+    window.addEventListener('pointerdown', function (e) {
+      if ((e.button !== undefined && e.button > 0) || isInteractiveUI(e.target)) {
+        tapStart = null;
+        return;
+      }
+      tapStart = { x: e.clientX, y: e.clientY, scrollY: window.scrollY || window.pageYOffset || 0 };
+    });
+
+    window.addEventListener('pointerup', function (e) {
+      var start = tapStart;
+      tapStart = null;
+      if (!start || isInteractiveUI(e.target)) return;
+      if (!state.voyageStarted || state.singularityVisible || state.stageIndex === 2) return;
+      if (document.body.classList.contains('hero-visible')) return;
+      var moved = Math.hypot(e.clientX - start.x, e.clientY - start.y);
+      var scrolled = Math.abs((window.scrollY || window.pageYOffset || 0) - start.scrollY);
+      if (moved >= 12 || scrolled >= 4) return;
+      var vw = window.innerWidth || 1;
+      var vh = window.innerHeight || 1;
+      var gain = state.reducedMotion ? 0.45 : 0.8;
+      var ox = (e.clientX / vw) * 2 - 1;
+      var oy = -((e.clientY / vh) * 2 - 1);
+      state.targetSteerX = Math.max(-1, Math.min(1, state.targetSteerX + ox * gain));
+      state.targetSteerY = Math.max(-1, Math.min(1, state.targetSteerY + oy * gain));
+    });
+
+    window.addEventListener('pointercancel', function () {
+      dragStart = null;
+      tapStart = null;
+    });
+
     // 키보드 전체 접근성 단축키
     window.addEventListener('keydown', function (e) {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -464,6 +507,13 @@
       state.progress = physics.lerp(state.progress, state.targetProgress, lerpRate);
       state.mouseX = physics.lerp(state.mouseX, state.targetMouseX, state.reducedMotion ? 0.2 : Math.min(1, dt * 6));
       state.mouseY = physics.lerp(state.mouseY, state.targetMouseY, state.reducedMotion ? 0.2 : Math.min(1, dt * 6));
+      if (!state.voyageStarted) {
+        state.targetSteerX = 0;
+        state.targetSteerY = 0;
+      }
+      var steerRate = Math.min(1, dt * (state.reducedMotion ? 1.1 : 2.2));
+      state.steerX = physics.lerp(state.steerX, state.targetSteerX, steerRate);
+      state.steerY = physics.lerp(state.steerY, state.targetSteerY, steerRate);
 
       var telemetry = physics.computeTelemetry(state.progress);
       state.rRs = telemetry.rRs;
@@ -500,8 +550,9 @@
 
       updateTelemetryUI(telemetry);
       updateSingularityOverlay(state.progress);
-      audio.update(state.progress, telemetry.insideHorizon);
+      audio.update(state.progress, telemetry.insideHorizon, telemetry.stageIndex, telemetry.dilation, state.singularityVisible);
       renderer.render(state, dt, nowMs);
+      if (ship) ship.update(state, telemetry, dt);
 
       rafId = window.requestAnimationFrame(tick);
     }
@@ -546,13 +597,17 @@
         insideHorizon: state.insideHorizon,
         reducedMotion: state.reducedMotion,
         soundEnabled: audio.isEnabled(),
+        steer: { x: Number(state.steerX.toFixed(3)), y: Number(state.steerY.toFixed(3)) },
+        blackholeCenter: renderer.getCenter ? renderer.getCenter() : null,
+        audio: audio.getDiagnostics ? audio.getDiagnostics() : null,
         notesVisible: state.notesVisible,
         hudVisible: state.hudVisible,
         singularityVisible: state.singularityVisible,
         voyageStarted: state.voyageStarted,
         returningToOrbit: state.returningToOrbit,
         shipSeconds: Number(state.shipSeconds.toFixed(2)),
-        earthSeconds: Number(state.earthSeconds.toFixed(2))
+        earthSeconds: Number(state.earthSeconds.toFixed(2)),
+        ship: ship ? ship.getDiagnostics() : null
       };
     };
 

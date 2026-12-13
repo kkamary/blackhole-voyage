@@ -128,6 +128,89 @@ body.photon-interactive {
   cursor: crosshair;
 }
 
+/* 중앙 하단 인듀어런스 회전 링 모선 (JS가 위치·자세·회전·조명 갱신) */
+.ship-layer {
+  --ship-rim: rgb(214, 224, 240);
+  --ship-rim-o: 0.3;
+  --ship-glint-o: 0.05;
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 26;
+  width: clamp(34px, 2.9vw, 44px);
+  aspect-ratio: 1 / 1;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  will-change: transform, opacity;
+  transition: opacity 420ms var(--ease-out), visibility 0s linear 420ms;
+}
+
+.ship-layer.is-visible {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 420ms var(--ease-out), visibility 0s linear 0s;
+}
+
+.ship-layer.is-visible.is-faded {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 320ms var(--ease-out), visibility 0s linear 320ms;
+}
+
+.ship-body {
+  width: 100%;
+  height: 100%;
+  transform-origin: 50% 60%;
+  will-change: transform;
+  /* 밝은 강착원반 위에서도 흰 링이 묻히지 않도록 미세 외곽 그림자 */
+  filter: drop-shadow(0 0 0.75px rgba(0, 0, 0, 0.95)) drop-shadow(0 0 2px rgba(0, 0, 0, 0.55));
+}
+
+.ship-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.ship-light-stop {
+  stop-color: var(--ship-rim);
+}
+
+.ship-rim {
+  stroke: var(--ship-rim);
+  opacity: var(--ship-rim-o);
+}
+
+.ship-glint {
+  opacity: var(--ship-glint-o);
+  mix-blend-mode: screen;
+}
+
+.ship-rcs {
+  opacity: 0;
+  mix-blend-mode: screen;
+}
+
+.nav-strobe {
+  opacity: 0;
+  animation: ship-strobe 2.4s steps(1, end) infinite;
+}
+
+.ship-layer.is-reduced .nav-strobe {
+  animation: none;
+  opacity: 0.55;
+}
+
+@keyframes ship-strobe {
+  0% { opacity: 0.95; }
+  4% { opacity: 0; }
+  9% { opacity: 0.85; }
+  13% { opacity: 0; }
+  100% { opacity: 0; }
+}
+
 /* 상단 보더리스 단일 행 헤더 */
 .topbar {
   position: fixed;
@@ -524,6 +607,20 @@ body.voyage-active:not(.hero-visible) .stage-rail {
   pointer-events: auto;
 }
 
+/* 계기판(H)·해설(I) 숨김이 항해 중 표시 규칙보다 우선하도록 동일 명시도 + 후순위로 재선언 */
+body.voyage-active.hud-hidden:not(.hero-visible) .telemetry-hud,
+body.voyage-active.hud-hidden:not(.hero-visible) .stage-rail {
+  opacity: 0;
+  pointer-events: none;
+}
+
+body.voyage-active.hud-hidden:not(.hero-visible) .field-notes,
+body.voyage-active.notes-hidden:not(.hero-visible) .field-notes {
+  opacity: 0;
+  transform: translateY(10px);
+  pointer-events: none;
+}
+
 .stage-rail-list {
   list-style: none;
   margin: 0;
@@ -872,11 +969,16 @@ body.voyage-active:not(.hero-visible) .stage-rail {
   .stage-rail-label,
   .stage-rail-mark,
   .singularity-overlay,
+  .ship-layer,
   .horizon-flash,
   .primary-action,
   .control-switch,
   .switch-dot,
   .switch-dot::after {
     transition-duration: 0.01ms !important;
+  }
+
+  .nav-strobe {
+    animation: none !important;
   }
 }
