@@ -68,14 +68,23 @@
       targetSteerY: 0,
       steerX: 0,
       steerY: 0,
+      // 강착원반 휩쓸림: sweep 0~1 (현재 강도), sweepYaw 누적 공전각, lastSteerTapMs 조종 직후 쿨다운
+      sweep: 0,
+      sweepYaw: 0,
+      suck: 0,
+      camRoll: 0,
+      driftX: 0,
+      driftY: 0,
+      lastSteerTapMs: -1e9,
       time: 0,
       shipSeconds: 0,
       earthSeconds: 0,
       maxDilation: 1.01,
       voyageStarted: false,
       returningToOrbit: false,
-      notesVisible: true,
-      hudVisible: true,
+      // 기본은 사운드·해설·모션 줄이기·계기판 모두 꺼짐 (시네마틱 화면)
+      notesVisible: false,
+      hudVisible: false,
       reducedMotion: Boolean(reducedMediaQuery.matches),
       singularityVisible: false,
       paused: false
@@ -316,6 +325,12 @@
       renderer.clearPhotons();
       state.targetSteerX = 0;
       state.targetSteerY = 0;
+      state.sweep = 0;
+      state.sweepYaw = 0;
+      state.suck = 0;
+      state.camRoll = 0;
+      state.driftX = 0;
+      state.driftY = 0;
       scrollToProgress(0);
     });
 
@@ -410,6 +425,14 @@
     // 빈 우주 공간 짧은 클릭·탭 → 카메라 시점을 그 방향으로 조향 (우주선은 중앙 하단 고정)
     // 12px 이상 드래그·스크롤 스와이프는 제외, Stage 3에서는 클릭이 광자 발사 전용
     var tapStart = null;
+    var lastTap = null;
+
+    // 정면 복귀: 빈 우주 더블클릭(UI·Stage 3 광자 실험 제외) 또는 0 키
+    function resetSteer() {
+      state.targetSteerX = 0;
+      state.targetSteerY = 0;
+    }
+
 
     window.addEventListener('pointerdown', function (e) {
       if ((e.button !== undefined && e.button > 0) || isInteractiveUI(e.target)) {
@@ -423,16 +446,45 @@
       var start = tapStart;
       tapStart = null;
       if (!start || isInteractiveUI(e.target)) return;
-      if (!state.voyageStarted || state.singularityVisible || state.stageIndex === 2) return;
+      if (!state.voyageStarted || state.singularityVisible) return;
       if (document.body.classList.contains('hero-visible')) return;
       var moved = Math.hypot(e.clientX - start.x, e.clientY - start.y);
       var scrolled = Math.abs((window.scrollY || window.pageYOffset || 0) - start.scrollY);
       if (moved >= 12 || scrolled >= 4) return;
+      if (state.stageIndex === 2) {
+        // Stage 3 광자 실험: 클릭은 광자 발사 전용. 단, 블랙홀 그림자 한가운데(광자가 발사되지 않는 영역,
+        // renderer.spawnPhoton 의 rsPx*1.3 과 동일) 짧은 탭만 블랙홀 쪽 전진으로 사용
+        var bh = renderer.getCenter ? renderer.getCenter() : null;
+        var coreR = Math.min(window.innerWidth || 1, window.innerHeight || 1) * 0.078 * 1.3;
+        if (bh && Math.hypot(e.clientX - bh.x, e.clientY - bh.y) < coreR) {
+          scrollToProgress(state.targetProgress + 0.09);
+        }
+        return;
+      }
+      // 더블클릭·더블탭(280ms·24px 이내 연속 탭) → 정면 복귀.
+      // 브라우저 dblclick(~500ms)은 빠른 연속 조향 클릭까지 복귀로 오인해 자체 판정 사용
+      var nowT = performance.now();
+      if (lastTap && nowT - lastTap.t < 280 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 24) {
+        lastTap = null;
+        resetSteer();
+        return;
+      }
+      lastTap = { t: nowT, x: e.clientX, y: e.clientY };
       var vw = window.innerWidth || 1;
       var vh = window.innerHeight || 1;
-      var gain = state.reducedMotion ? 0.45 : 0.8;
       var ox = (e.clientX / vw) * 2 - 1;
       var oy = -((e.clientY / vh) * 2 - 1);
+      // 화면 가운데 클릭·탭 → 블랙홀 쪽으로 한 스텝 전진(↓ 키와 같은 폭) + 시점을 정면 쪽으로 살짝 당김.
+      // 가운데 더블클릭은 첫 탭에서 1회 전진, 둘째 탭에서 정면 복귀(위 분기)로 깔끔히 나뉨
+      if (Math.hypot(ox, oy) < 0.34) {
+        state.targetSteerX *= 0.55;
+        state.targetSteerY *= 0.55;
+        scrollToProgress(state.targetProgress + 0.09);
+        return;
+      }
+      state.lastSteerTapMs = nowT;
+      // 넓어진 시야: 가장자리 클릭 3번 · 중간 클릭 4~5번이면 사방 끝에 도달
+      var gain = state.reducedMotion ? 0.26 : 0.4;
       state.targetSteerX = Math.max(-1, Math.min(1, state.targetSteerX + ox * gain));
       state.targetSteerY = Math.max(-1, Math.min(1, state.targetSteerY + oy * gain));
     });
@@ -467,6 +519,12 @@
         return;
       }
 
+      if (e.key === '0') {
+        e.preventDefault();
+        resetSteer();
+        return;
+      }
+
       var lower = e.key.toLowerCase();
       if (lower === 'm') {
         toggleSoundBtn.click();
@@ -494,6 +552,60 @@
     var rafId = null;
     var lastFrameMs = 0;
 
+    // 강착원반 휩쓸림: Stage 2~4 원반 영향권에서 시점이 블랙홀 쪽일수록 강해지고, 사방 먼 심우주 쪽이면 약해짐.
+    // ① 원반 회전 방향으로 궤도 공전(sweepYaw 누적 → 별빛·원반이 저절로 흘러감)
+    // ② 블랙홀·원반 평면 쪽으로 나선형으로 끌어당김(targetSteer → 0, 회전 성분 포함)
+    // 빈 우주 클릭·탭 직후 1.0초는 끌어당김을 풀어 거슬러 빠져나올 수 있게 함. 모션 줄이기 시 정지.
+    function updateSweep(dt, nowMs) {
+      var target = 0;
+      var active = state.voyageStarted && !state.singularityVisible && !state.returningToOrbit &&
+        !state.reducedMotion && !document.body.classList.contains('hero-visible');
+      if (active) {
+        var p = state.progress;
+        var zone = physics.smoothstep(0.08, 0.2, p) * (1 - physics.smoothstep(0.66, 0.76, p));
+        var off = Math.max(Math.abs(state.steerX), Math.abs(state.steerY));
+        var near = 1 - physics.smoothstep(0.2, 0.65, off);
+        target = zone * near;
+      }
+      state.sweep = physics.lerp(state.sweep, target, Math.min(1, dt * (target > state.sweep ? 0.9 : 2.0)));
+
+      if (state.reducedMotion) state.sweep = 0;
+
+      if (state.voyageStarted) {
+        // 원반 내측일수록(진행률↑) 빠른 공전: 약 0.42~0.73 rad/s (24~42°/s)
+        var orbitRate = 0.42 + 0.31 * physics.smoothstep(0.2, 0.7, state.progress);
+        state.sweepYaw += dt * state.sweep * orbitRate;
+      } else {
+        state.sweepYaw = physics.lerp(state.sweepYaw, 0, Math.min(1, dt * 1.5));
+      }
+
+      // 끌어당김: 조종 직후 쿨다운 동안은 0에서 서서히 복원
+      var sinceTap = (nowMs - state.lastSteerTapMs) / 1000;
+      var grip = physics.smoothstep(1.0, 2.2, sinceTap);
+
+      // 카메라 롤(약 6° ± 저주파 흔들림)과 시선 드리프트
+      var t = state.time;
+      state.camRoll = state.sweep * (0.105 + Math.sin(t * 0.7) * 0.03 + Math.sin(t * 1.9 + 0.4) * 0.012);
+      state.driftX = state.sweep * (Math.sin(t * 0.53) * 0.05 + Math.sin(t * 1.31 + 2.0) * 0.015);
+      state.driftY = state.sweep * (Math.sin(t * 0.41 + 1.0) * 0.035);
+
+      // 서서히 빨려듦: 원반 중심부를 계속 바라보면 카메라가 천천히 다가감(최대 22% 근접).
+      // 스크롤 진행률은 건드리지 않아 Stage 5로 점프하지 않고, 클릭·탭 하면 즉시 풀림
+      if (state.sweep > 0.55 && grip > 0.5) {
+        state.suck = Math.min(1, (state.suck || 0) + dt * 0.05 * state.sweep);
+      } else {
+        state.suck = physics.lerp(state.suck || 0, 0, Math.min(1, dt * (grip < 0.5 ? 1.8 : 0.6)));
+      }
+      var pull = state.sweep * grip * 0.32 * dt;
+      if (pull > 0 && state.stageIndex !== 2) {
+        var sx = state.targetSteerX;
+        var sy = state.targetSteerY;
+        // 안쪽(블랙홀) 인력 + 원반 평면(y) 쪽 추가 인력 + 회전 방향 접선 성분 → 나선형 휩쓸림
+        state.targetSteerX = sx - sx * pull + sy * pull * 0.6;
+        state.targetSteerY = sy - sy * pull * 1.4 - sx * pull * 0.6;
+      }
+    }
+
     function tick(nowMs) {
       if (state.paused) return;
 
@@ -507,11 +619,13 @@
       state.progress = physics.lerp(state.progress, state.targetProgress, lerpRate);
       state.mouseX = physics.lerp(state.mouseX, state.targetMouseX, state.reducedMotion ? 0.2 : Math.min(1, dt * 6));
       state.mouseY = physics.lerp(state.mouseY, state.targetMouseY, state.reducedMotion ? 0.2 : Math.min(1, dt * 6));
-      if (!state.voyageStarted) {
+      // 항해 전·Stage 3 광자 실험 중에는 정면으로 복귀 (넓어진 조향 범위에서 블랙홀이 화면 밖이면 광자 실험 불가)
+      if (!state.voyageStarted || state.stageIndex === 2) {
         state.targetSteerX = 0;
         state.targetSteerY = 0;
       }
-      var steerRate = Math.min(1, dt * (state.reducedMotion ? 1.1 : 2.2));
+      updateSweep(dt, nowMs);
+      var steerRate = Math.min(1, dt * (state.reducedMotion ? 1.0 : 1.9));
       state.steerX = physics.lerp(state.steerX, state.targetSteerX, steerRate);
       state.steerY = physics.lerp(state.steerY, state.targetSteerY, steerRate);
 
@@ -598,6 +712,10 @@
         reducedMotion: state.reducedMotion,
         soundEnabled: audio.isEnabled(),
         steer: { x: Number(state.steerX.toFixed(3)), y: Number(state.steerY.toFixed(3)) },
+        sweep: Number(state.sweep.toFixed(3)),
+        sweepYaw: Number(state.sweepYaw.toFixed(3)),
+        suck: Number(state.suck.toFixed(3)),
+        camRollDeg: Number((state.camRoll * 180 / Math.PI).toFixed(2)),
         blackholeCenter: renderer.getCenter ? renderer.getCenter() : null,
         audio: audio.getDiagnostics ? audio.getDiagnostics() : null,
         notesVisible: state.notesVisible,

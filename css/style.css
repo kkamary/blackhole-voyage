@@ -511,8 +511,7 @@ body.voyage-active:not(.hero-visible) .field-notes {
   pointer-events: auto;
 }
 
-body.notes-hidden .field-notes,
-body.hud-hidden .field-notes {
+body.notes-hidden .field-notes {
   opacity: 0;
   transform: translateY(10px);
   pointer-events: none;
@@ -614,7 +613,7 @@ body.voyage-active.hud-hidden:not(.hero-visible) .stage-rail {
   pointer-events: none;
 }
 
-body.voyage-active.hud-hidden:not(.hero-visible) .field-notes,
+/* 해설(I)은 계기판(H)과 독립: notes-hidden 만 해설 카드를 숨김 */
 body.voyage-active.notes-hidden:not(.hero-visible) .field-notes {
   opacity: 0;
   transform: translateY(10px);

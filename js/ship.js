@@ -172,7 +172,7 @@
       var h = layer.offsetHeight || 64;
       var cls = document.body.classList;
       var hudShown = !cls.contains('hud-hidden');
-      var notesShown = hudShown && !cls.contains('notes-hidden');
+      var notesShown = !cls.contains('notes-hidden');
       var margin = 20;
       var cx = vw / 2;
       var bottomGap;
@@ -180,9 +180,10 @@
       if (vw <= 768) {
         // 모바일: 하단 접이식 해설 시트 위 중앙
         if (notesShown && notes) {
-          bottomGap = vh - notes.getBoundingClientRect().top + 22;
+          bottomGap = vh - notes.getBoundingClientRect().top + 54;
         } else {
-          bottomGap = 34;
+          // 해설 숨김(기본)에도 해설 바가 있을 때와 같은 높이(≈ 하단 16%) 유지
+          bottomGap = 122;
         }
         layout.mode = 'mobile';
       } else {
@@ -205,7 +206,7 @@
           'gap',
           (hudRect ? hudRect.right : 0) + margin,
           (notesRect ? notesRect.left : rightLimit) - margin,
-          60
+          132
         );
         // 좁은 화면: 해설 카드 왼쪽 영역에서 HUD 위
         if (hudRect) {
@@ -217,7 +218,7 @@
         }
         // 최후: 두 패널 모두의 위쪽 중앙
         var topEdge = Math.min(hudRect ? hudRect.top : vh, notesRect ? notesRect.top : vh);
-        candidates.push({ mode: 'above', cx: vw / 2, gap: Math.max(60, vh - topEdge + 18) });
+        candidates.push({ mode: 'above', cx: vw / 2, gap: Math.max(132, vh - topEdge + 18) });
 
         // 가장 낮은(하단에 가까운) 위치 우선, 같으면 화면 중앙에 가까운 쪽
         var best = candidates[0];
@@ -347,8 +348,10 @@
       thrust = lerp(thrust, thrustTarget, Math.min(1, dt * (thrustTarget > thrust ? 9 : 2.5)));
 
       // 인공 중력 회전 (모션 줄이기 시 정지)
+      // 강착원반 휩쓸림 강도 (app.js updateSweep, 모션 줄이기 시 0)
+      var sweep = reduced ? 0 : clamp(state.sweep || 0, 0, 1);
       if (!reduced) {
-        spin = (spin + dt * SPIN_DEG_PER_SEC) % 360;
+        spin = (spin + dt * SPIN_DEG_PER_SEC * (1 + sweep * 1.8)) % 360;
       }
       var spinStr = 'rotate(' + spin.toFixed(2) + ' 100 100)';
       if (cache.spin !== spinStr) {
@@ -380,6 +383,15 @@
       var roll = state.mouseX * 9 * tiltScale + (reduced ? 0 : Math.sin(t * 0.5) * 1.2) +
         clamp(pos.vx * 0.045, -16, 16) * vTilt + clamp(steerDX * 22, -16, 16) * vTilt;
       var yaw = state.mouseX * -10 * tiltScale - clamp(steerDX * 14, -12, 12) * vTilt;
+      // 휩쓸림: 흐름 방향(원반 회전, 화면 오른쪽)으로 기울고 플라즈마 난류로 미세하게 흔들림
+      if (sweep > 0.001) {
+        var turb = Math.sin(t * 7.3) * 0.55 + Math.sin(t * 11.9 + 1.7) * 0.3 + Math.sin(t * 4.1 + 0.6) * 0.45;
+        // 버핏팅: 흐름 방향 ±18° 기울기 + 고주파 떨림
+        var buffet = Math.sin(t * 17.0) * 0.6 + Math.sin(t * 23.3 + 0.8) * 0.4;
+        roll += sweep * (14 + turb * 4.5 + buffet * 2.2);
+        yaw += sweep * (9 + turb * 2);
+        pitch += sweep * (Math.sin(t * 9.1 + 2.2) * 3.2 + buffet * 1.5);
+      }
       var stretch = spaghetti * (reduced ? 0.6 : 1);
       var depth = 1 - 0.25 * sink;
       var sx = depth * (1 - 0.6 * stretch);
@@ -399,15 +411,16 @@
       rim = mixColor(rim, COLOR_WHITEHOT, whiteHot * 0.7);
       rim = mixColor(rim, COLOR_BLUE, blue);
       rim = mixColor(rim, COLOR_HORIZON, sink);
-      var rimStrength = 0.28 + amber * 0.45 + blue * 0.5 - sink * 0.05;
-      var glintStrength = 0.05 + amber * 0.4 + whiteHot * 0.1 + blue * 0.35;
+      rim = mixColor(rim, COLOR_AMBER, sweep * 0.85);
+      var rimStrength = 0.28 + amber * 0.45 + blue * 0.5 - sink * 0.05 + sweep * 0.55;
+      var glintStrength = 0.05 + amber * 0.4 + whiteHot * 0.1 + blue * 0.35 + sweep * 0.4;
 
       setVar('--ship-rim', rgbString(rim));
       setVar('--ship-rim-o', clamp(rimStrength, 0, 1).toFixed(2));
       setVar('--ship-glint-o', clamp(glintStrength, 0, 1).toFixed(2));
 
       // 자세제어 광원 (평상시 거의 꺼짐, 스크롤 이동 시 미세 점등)
-      var rcsLevel = Math.max(clamp((thrust - 0.34) * 1.6, 0, 0.9), clamp(speedPx / 220, 0, 0.9), clamp(steerTurn * 2.2, 0, 0.9));
+      var rcsLevel = Math.max(clamp((thrust - 0.34) * 1.6, 0, 0.9), clamp(speedPx / 220, 0, 0.9), clamp(steerTurn * 2.2, 0, 0.9), sweep * (Math.sin(t * 21.0) > -0.2 ? 0.9 : 0.25));
       setStyle(rcs, 'rcsO', 'opacity', rcsLevel.toFixed(2));
     }
 

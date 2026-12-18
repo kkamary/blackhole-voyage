@@ -33,6 +33,10 @@ uniform float u_progress;
 uniform float u_radius;
 uniform vec2 u_mouse;
 uniform vec2 u_steer;
+uniform float u_sweepYaw;
+uniform float u_roll;
+uniform float u_sweep;
+uniform float u_suck;
 uniform float u_reducedMotion;
 uniform float u_quality;
 
@@ -188,6 +192,16 @@ vec4 sampleAccretionDisk(vec3 hitPos, vec3 rayDir, float rotTime, float diskBoos
   return vec4(baseCol * intensity, clamp(density * 0.92, 0.0, 0.95));
 }
 
+// 조향 최대 회전각 (renderer.js steerCamera 와 동일 공식 유지)
+// 밝은 강착원반 반경(≈7 r_s, rOut 9.4 중 빛이 대부분 모인 영역)의 각반지름만큼 화면 가장자리 각 너머로
+// 블랙홀 중심을 보내 그림자는 화면 밖, 원반 바깥 빛만 끝자락에 보일 듯 말 듯 걸치게 한다.
+vec2 steerMaxAngles(vec2 halfExt, float fovScale, float camDist) {
+  // 원반은 옆에서 보면 납작해 상하 방향은 얇은 반경(≈3.6 r_s)만 넘기면 충분
+  vec2 diskAng = asin(clamp(vec2(7.0, 3.6) * RS / camDist, 0.0, 0.97));
+  vec2 edgeAng = atan(halfExt * fovScale);
+  return min(edgeAng + diskAng, vec2(2.0, 1.55));
+}
+
 // ACES 필름 톤매핑
 vec3 acesToneMap(vec3 x) {
   const float a = 2.51;
@@ -210,12 +224,12 @@ vec3 renderInterior(vec2 uvCentered, float progress, float rotTime, vec2 mouse, 
   p.y *= mix(1.0, 0.46, spaghetti);
 
   // 마우스 시점 미세 회전
-  vec2 skyCenter = vec2(mouse.x * 0.22, 0.08 + mouse.y * 0.18) - u_steer * vec2(0.7, 0.55) * halfExt;
-  vec2 rel = p - skyCenter;
-  float dist = length(rel);
-
   // 외부 우주가 좁아지는 Sky Circle 반지름
   float skyRadius = mix(0.62, 0.075, pow(interiorT, 0.85));
+  // 조향 끝(±1)에서 Sky Circle 중심이 화면 가장자리 + 반지름 0.85배 밖 → 광륜만 보일 듯 말 듯
+  vec2 skyCenter = vec2(mouse.x * 0.22, 0.08 + mouse.y * 0.18) - u_steer * (halfExt + vec2(skyRadius * 0.85));
+  vec2 rel = p - skyCenter;
+  float dist = length(rel);
   float edge = smoothstep(skyRadius + 0.045, skyRadius - 0.02, dist);
 
   // 색수차 분리 (조석력 극대화 연출)
@@ -257,6 +271,10 @@ vec3 renderInterior(vec2 uvCentered, float progress, float rotTime, vec2 mouse, 
 void main() {
   vec2 res = max(u_resolution, vec2(1.0));
   vec2 uv = (gl_FragCoord.xy - 0.5 * res) / min(res.x, res.y);
+  // 휩쓸림 카메라 롤 (화면 기울어짐)
+  float cr = cos(u_roll);
+  float sr = sin(u_roll);
+  uv = vec2(cr * uv.x - sr * uv.y, sr * uv.x + cr * uv.y);
   // 화면 반폭·반높이 (uv 단위): 조향 시 블랙홀이 화면 밖으로 나가지 않게 하는 기준
   vec2 halfExt = 0.5 * res / min(res.x, res.y);
   float motionScale = mix(1.0, 0.14, u_reducedMotion);
@@ -270,12 +288,15 @@ void main() {
     // 진행률에 따른 카메라 거리 (시각적 웅장함을 위한 연속 보간)
     float pExt = clamp(u_progress / 0.79, 0.0, 1.0);
     float camDist = mix(21.5, 2.75, pow(pExt, 0.76));
+    // 휩쓸려 서서히 빨려듦: 카메라 거리 최대 22% 단축 (스크롤 진행률은 그대로)
+    camDist *= 1.0 - 0.22 * u_suck;
 
     // 마우스와 구간에 따른 관측 경사각 (Stage 2에서 원반 기울기 인터랙션 극대화)
     float stage2Focus = smoothstep(0.10, 0.26, u_progress) * (1.0 - smoothstep(0.45, 0.62, u_progress));
     float basePitch = mix(0.21, 0.31, stage2Focus) + mix(0.0, -0.14, smoothstep(0.42, 0.74, u_progress));
     float pitch = clamp(basePitch + u_mouse.y * mix(0.16, 0.36, stage2Focus), -0.58, 0.68);
-    float yaw = u_mouse.x * 0.28 + u_steer.x * 0.45 + sin(rotTime * 0.08) * 0.03 * (1.0 - u_reducedMotion);
+    // u_sweepYaw: 강착원반 휩쓸림으로 누적된 궤도 공전각 (원반 회전 방향 = yaw 감소)
+    float yaw = u_mouse.x * 0.28 + u_steer.x * 0.45 - u_sweepYaw + sin(rotTime * 0.08) * 0.03 * (1.0 - u_reducedMotion);
 
     vec3 camPos = vec3(
       sin(yaw) * cos(pitch),
@@ -294,9 +315,17 @@ void main() {
     float aspect = res.x / res.y;
     float portraitAdjust = aspect < 0.85 ? mix(1.22, 1.0, clamp((aspect - 0.45) / 0.40, 0.0, 1.0)) : 1.0;
     float fovScale = mix(0.88, 1.18, blueshift) * portraitAdjust;
-    // 조향 시선 오프셋: 클릭 방향을 바라보도록 시선을 틀어 블랙홀·성단이 반대편으로 흘러감
-    vec2 look = u_steer * vec2(0.7, 0.55) * halfExt * fovScale;
-    vec3 rayDir = normalize(forward + (uv.x * right + uv.y * up) * fovScale + look.x * right + look.y * up);
+    // 조향 = 3D 구면 시선 회전: 카메라 기저 자체를 yaw(카메라 up 축)·pitch(카메라 right 축)로 회전.
+    // steer ±1 끝에서 블랙홀 중심이 '화면 가장자리 각 + 그림자 각반지름'에 오도록 해
+    // 검은 그림자는 화면 밖, 강착원반·광륜 빛만 가장자리에 보일 듯 말 듯 걸친다.
+    vec2 steerMax = steerMaxAngles(halfExt, fovScale, camDist);
+    float sYaw = u_steer.x * steerMax.x;
+    float sPitch = u_steer.y * steerMax.y;
+    vec3 f1 = forward * cos(sYaw) + right * sin(sYaw);
+    vec3 r1 = right * cos(sYaw) - forward * sin(sYaw);
+    vec3 f2 = f1 * cos(sPitch) + up * sin(sPitch);
+    vec3 u2 = up * cos(sPitch) - f1 * sin(sPitch);
+    vec3 rayDir = normalize(f2 + (uv.x * r1 + uv.y * u2) * fovScale);
 
     // 슈바르츠실트 영측지선 (Null Geodesic) 3D 레이마칭
     // d^2(pos)/dlambda^2 = -1.5 * RS * |pos x dir|^2 * pos / r^5
@@ -386,6 +415,9 @@ void main() {
   // 미세한 우주 비네팅 (가장자리 HUD 가독성 확보)
   float vignette = 1.0 - smoothstep(0.55, 1.45, length(uv));
   finalCol *= mix(0.76, 1.0, vignette);
+  // 휩쓸림 열기: 화면 가장자리 은은한 호박색 글로우
+  float heatEdge = smoothstep(0.45, 1.25, length(uv));
+  finalCol += vec3(1.0, 0.52, 0.16) * heatEdge * u_sweep * 0.22;
 
   finalCol = acesToneMap(finalCol);
   finalCol = pow(max(finalCol, vec3(0.0)), vec3(1.0 / 2.15));
