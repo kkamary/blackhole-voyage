@@ -18,6 +18,8 @@
     var dpr = 1;
     var quality = 1.0;
     var adaptiveScale = 1.0;
+    var contextLost = false;
+    var contextEventsBound = false;
 
     // FPS 모니터링 (적응형 DPR)
     var frameCounter = 0;
@@ -53,7 +55,33 @@
       return shader;
     }
 
+    function bindContextEvents(canvas) {
+      if (contextEventsBound || !canvas || !canvas.addEventListener) return;
+      contextEventsBound = true;
+      canvas.addEventListener(
+        'webglcontextlost',
+        function (e) {
+          if (e && e.preventDefault) e.preventDefault();
+          contextLost = true;
+        },
+        false
+      );
+      canvas.addEventListener(
+        'webglcontextrestored',
+        function () {
+          contextLost = false;
+          initWebGL2();
+          resize();
+        },
+        false
+      );
+    }
+
     function initWebGL2() {
+      bindContextEvents(glCanvas);
+      program = null;
+      vao = null;
+
       try {
         gl = glCanvas.getContext('webgl2', {
           alpha: false,
@@ -68,6 +96,12 @@
 
       if (!gl || !BV.shaders) {
         initCanvas2DFallback();
+        return;
+      }
+
+      if (gl.isContextLost && gl.isContextLost()) {
+        contextLost = true;
+        mode = 'webgl2';
         return;
       }
 
@@ -113,13 +147,25 @@
         quality: gl.getUniformLocation(program, 'u_quality')
       };
 
+      contextLost = false;
       mode = 'webgl2';
     }
 
     function initCanvas2DFallback() {
       mode = 'canvas2d';
       gl = null;
+      program = null;
+      vao = null;
+      contextLost = false;
       ctx2d = glCanvas.getContext('2d');
+      // 이미 WebGL 컨텍스트가 바인딩된 캔버스는 getContext('2d')가 null을 반환하므로 새 캔버스로 교체
+      if (!ctx2d && glCanvas && glCanvas.parentNode) {
+        var freshCanvas = glCanvas.cloneNode(false);
+        glCanvas.parentNode.replaceChild(freshCanvas, glCanvas);
+        glCanvas = freshCanvas;
+        contextEventsBound = false;
+        ctx2d = glCanvas.getContext('2d');
+      }
     }
 
     function resize() {
@@ -333,7 +379,19 @@
       return projectSteeredCenter(lastSteer.x, lastSteer.y, lastSteer.progress, vw, vh, lastSteer.roll, lastSteer.suck);
     }
 
-    // Stage 3 광자 발사: 2D 슈바르츠실트 측지선 적분
+    // 현재 화면에 투영된 블랙홀 그림자 반지름 (CSS px) — 유선 차폐·Stage 3 광자 포획·중앙 전진 공용 기준
+    function getShadowRadius() {
+      var vw = window.innerWidth || 1;
+      var vh = window.innerHeight || 1;
+      var minDim = Math.min(vw, vh) || 1;
+      if (mode !== 'webgl2') {
+        return minDim * (0.09 + 0.24 * Math.pow(Math.min((lastSteer.progress || 0) / 0.79, 1), 0.9));
+      }
+      var camInfo = steerCamera(lastSteer.progress || 0, vw, vh, lastSteer.suck || 0);
+      return (Math.tan(Math.asin(Math.min(2.6 / camInfo.camDist, 0.97))) / camInfo.fovScale) * minDim;
+    }
+
+    // Stage 3 광자 발사: 실제 투영 그림자 반경(shadowPx = 2.60 r_s)에 맞춘 2D 슈바르츠실트 측지선 적분
     function spawnPhoton(startX, startY, targetX, targetY) {
       var vw = window.innerWidth || 1;
       var vh = window.innerHeight || 1;
@@ -342,8 +400,17 @@
       var cy = center0.y;
       var minDim = Math.min(vw, vh);
 
-      // 현재 Stage 3 블랙홀 그림자에 맞춘 시뮬레이션 슈바르츠실트 반지름(px)
-      var rsPx = minDim * 0.078;
+      var shadowPx = getShadowRadius();
+      var rsPx = Math.max(shadowPx / 2.6, 1);
+      // 2D 측지선 적분에서 광자구(1.5 * simRs)가 시각적 그림자 가장자리(shadowPx)에 일치하도록 스케일 보정
+      var simRs = Math.max(shadowPx / 1.55, 1);
+
+      var relX = startX - cx;
+      var relY = startY - cy;
+      var distToCenter = Math.hypot(relX, relY);
+      if (distToCenter < shadowPx * 1.02) {
+        return null;
+      }
 
       var dx = targetX - startX;
       var dy = targetY - startY;
@@ -355,30 +422,26 @@
         vx = dx / len;
         vy = dy / len;
       } else {
-        // 단일 클릭: 블랙홀 중심 근처를 향하되 클릭 위치 오프셋에 따라 임계 매개변수 전후가 자연스럽게 나오도록 조준
-        var toCenterX = cx - startX;
-        var toCenterY = cy - startY;
-        var distToCenter = Math.hypot(toCenterX, toCenterY);
-        if (distToCenter < rsPx * 1.3) {
-          return null;
-        }
-        var ux = toCenterX / distToCenter;
-        var uy = toCenterY / distToCenter;
+        // 단일 클릭: 그림자 외곽과의 거리에 따라 포획(b < 2.60 r_s) · 공전(2.60~3.25 r_s) · 굴절 탈출이 고르게 나오도록 조준
+        var ux = -relX / distToCenter;
+        var uy = -relY / distToCenter;
         var perpX = -uy;
         var perpY = ux;
-        // 화면 바깥에서 클릭할수록 약간 더 큰 충돌 매개변수 부여
-        var bias = ((startX - cx) / Math.max(minDim * 0.5, 1)) * 0.24 + 0.16;
-        vx = ux + perpX * bias;
-        vy = uy + perpY * bias;
-        var vLen = Math.hypot(vx, vy);
+        var distT = BV.physics.clamp((distToCenter - shadowPx) / Math.max(minDim * 0.32, shadowPx * 0.75), 0, 1);
+        var bTarget = simRs * (1.75 + distT * 2.15);
+        var sinAng = BV.physics.clamp(bTarget / Math.max(distToCenter, 1), 0, 0.92);
+        var cosAng = Math.sqrt(Math.max(0, 1 - sinAng * sinAng));
+        var side = startX >= cx ? 1 : -1;
+        vx = ux * cosAng + perpX * sinAng * side;
+        vy = uy * cosAng + perpY * sinAng * side;
+        var vLen = Math.hypot(vx, vy) || 1;
         vx /= vLen;
         vy /= vLen;
       }
 
-      var relX = startX - cx;
-      var relY = startY - cy;
       var h = Math.abs(relX * vy - relY * vx);
-      var impactRatio = h / Math.max(rsPx, 1);
+      // 2D 측지선의 임계 충돌 매개변수 b_c = (3√3/2) * simRs ≈ 2.60 * simRs 와 r_s 표기를 일치시킴
+      var impactRatio = h / simRs;
 
       var photon = {
         x: relX,
@@ -387,8 +450,10 @@
         vy: vy,
         h2: h * h,
         rsPx: rsPx,
+        simRs: simRs,
+        shadowPx: shadowPx,
         impactRatio: impactRatio,
-        minR: Math.hypot(relX, relY),
+        minR: distToCenter,
         trail: [{ x: startX, y: startY }],
         alive: true,
         age: 0,
@@ -432,8 +497,7 @@
       var minDim = Math.min(vw, vh);
       var roll = state.camRoll || 0;
       // 블랙홀 그림자 화면 반지름: 원반 뒤쪽(화면 위쪽 반원) 유선은 그림자 뒤로 숨김
-      var camInfo = steerCamera(state.progress || 0, vw, vh, state.suck || 0);
-      var shadowPx = Math.tan(Math.asin(Math.min(2.6 / camInfo.camDist, 0.97))) / camInfo.fovScale * minDim;
+      var shadowPx = getShadowRadius();
       photonCtx.save();
       photonCtx.globalCompositeOperation = 'lighter';
       photonCtx.lineCap = 'round';
@@ -517,7 +581,7 @@
             var r = Math.hypot(ph.x, ph.y);
             if (r < ph.minR) ph.minR = r;
 
-            if (r <= ph.rsPx * 1.18) {
+            if (r <= ph.shadowPx * 0.96) {
               ph.alive = false;
               ph.outcome = 'captured';
               ph.color = '#D9553B';
@@ -527,17 +591,29 @@
 
             if (r > maxEscape) {
               ph.alive = false;
-              ph.outcome = ph.minR < ph.rsPx * 2.15 ? 'orbit' : 'deflected';
+              ph.outcome = ph.minR < ph.shadowPx * 1.38 ? 'orbit' : 'deflected';
               ph.color = ph.outcome === 'orbit' ? '#7FB8FF' : '#F59E3D';
               if (onPhotonOutcome) onPhotonOutcome(ph);
               break;
             }
 
-            // 2D 슈바르츠실트 영측지선 가속도
-            var r5 = Math.pow(Math.max(r, ph.rsPx * 0.5), 5);
-            var coeff = (-1.5 * ph.rsPx * ph.h2) / Math.max(r5, 1e-3);
-            ph.vx += coeff * ph.x * subDt;
-            ph.vy += coeff * ph.y * subDt;
+            // 2D 슈바르츠실트 영측지선 RK2(중간점) 적분
+            var rSafe = Math.max(r, ph.simRs * 0.5);
+            var r5 = rSafe * rSafe * rSafe * rSafe * rSafe;
+            var coeff1 = (-1.5 * ph.simRs * ph.h2) / Math.max(r5, 1e-3);
+            var mvx = ph.vx + coeff1 * ph.x * (subDt * 0.5);
+            var mvy = ph.vy + coeff1 * ph.y * (subDt * 0.5);
+            var mvMag = Math.hypot(mvx, mvy) || 1;
+            mvx /= mvMag;
+            mvy /= mvMag;
+            var mx = ph.x + mvx * (subDt * 0.5);
+            var my = ph.y + mvy * (subDt * 0.5);
+
+            var mr = Math.max(Math.hypot(mx, my), ph.simRs * 0.5);
+            var mr5 = mr * mr * mr * mr * mr;
+            var coeff2 = (-1.5 * ph.simRs * ph.h2) / Math.max(mr5, 1e-3);
+            ph.vx += coeff2 * mx * subDt;
+            ph.vy += coeff2 * my * subDt;
 
             var vMag = Math.hypot(ph.vx, ph.vy) || 1;
             ph.vx /= vMag;
@@ -547,7 +623,7 @@
             ph.y += ph.vy * subDt;
           }
 
-          if (ph.minR < ph.rsPx * 2.15 && ph.outcome === null) {
+          if (ph.minR < ph.shadowPx * 1.38 && ph.outcome === null) {
             ph.color = '#7FB8FF';
           }
 
@@ -609,22 +685,24 @@
       lastSteer.roll = state.camRoll || 0;
       lastSteer.suck = state.suck || 0;
 
-      if (mode === 'webgl2' && gl && program) {
-        gl.useProgram(program);
-        gl.bindVertexArray(vao);
-        gl.uniform2f(uniforms.resolution, width, height);
-        gl.uniform1f(uniforms.time, state.time);
-        gl.uniform1f(uniforms.progress, state.progress);
-        gl.uniform1f(uniforms.radius, state.rRs);
-        gl.uniform2f(uniforms.mouse, state.mouseX, state.mouseY);
-        gl.uniform2f(uniforms.steer, viewSteerX(state), viewSteerY(state));
-        gl.uniform1f(uniforms.sweepYaw, state.sweepYaw || 0);
-        gl.uniform1f(uniforms.roll, state.camRoll || 0);
-        gl.uniform1f(uniforms.sweep, state.reducedMotion ? 0 : (state.sweep || 0));
-        gl.uniform1f(uniforms.suck, state.suck || 0);
-        gl.uniform1f(uniforms.reducedMotion, state.reducedMotion ? 1.0 : 0.0);
-        gl.uniform1f(uniforms.quality, quality);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (mode === 'webgl2') {
+        if (!contextLost && gl && program) {
+          gl.useProgram(program);
+          gl.bindVertexArray(vao);
+          gl.uniform2f(uniforms.resolution, width, height);
+          gl.uniform1f(uniforms.time, state.time);
+          gl.uniform1f(uniforms.progress, state.progress);
+          gl.uniform1f(uniforms.radius, state.rRs);
+          gl.uniform2f(uniforms.mouse, state.mouseX, state.mouseY);
+          gl.uniform2f(uniforms.steer, viewSteerX(state), viewSteerY(state));
+          gl.uniform1f(uniforms.sweepYaw, state.sweepYaw || 0);
+          gl.uniform1f(uniforms.roll, state.camRoll || 0);
+          gl.uniform1f(uniforms.sweep, state.reducedMotion ? 0 : (state.sweep || 0));
+          gl.uniform1f(uniforms.suck, state.suck || 0);
+          gl.uniform1f(uniforms.reducedMotion, state.reducedMotion ? 1.0 : 0.0);
+          gl.uniform1f(uniforms.quality, quality);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+        }
       } else {
         renderCanvas2D(state);
       }
@@ -647,6 +725,7 @@
       render: render,
       spawnPhoton: spawnPhoton,
       getCenter: getCenter,
+      getShadowRadius: getShadowRadius,
       clearPhotons: clearPhotons,
       getMode: function () {
         return mode;

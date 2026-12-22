@@ -152,10 +152,11 @@ body.photon-interactive {
   transition: opacity 420ms var(--ease-out), visibility 0s linear 0s;
 }
 
-.ship-layer.is-visible.is-faded {
+.ship-layer.is-visible.is-faded,
+.ship-layer.is-visible.is-sheet-hidden {
   opacity: 0;
   visibility: hidden;
-  transition: opacity 320ms var(--ease-out), visibility 0s linear 320ms;
+  transition: opacity 280ms var(--ease-out), visibility 0s linear 280ms;
 }
 
 .ship-body {
@@ -322,13 +323,16 @@ body.photon-interactive {
   padding: 0 24px clamp(52px, 8vh, 96px);
   pointer-events: none;
   opacity: 1;
+  visibility: visible;
   transform: translateY(0);
-  transition: opacity var(--dur-mid) var(--ease-out), transform var(--dur-mid) var(--ease-out);
+  transition: opacity var(--dur-mid) var(--ease-out), transform var(--dur-mid) var(--ease-out), visibility 0s linear 0s;
 }
 
 .hero-overlay.is-hidden {
   opacity: 0;
+  visibility: hidden;
   transform: translateY(-18px);
+  transition: opacity var(--dur-mid) var(--ease-out), transform var(--dur-mid) var(--ease-out), visibility 0s linear var(--dur-mid);
 }
 
 .hero-content {
@@ -408,20 +412,24 @@ body.photon-interactive {
   -webkit-backdrop-filter: blur(14px);
   font-variant-numeric: tabular-nums;
   opacity: 0;
+  visibility: hidden;
   transform: translateY(10px);
   pointer-events: none;
-  transition: opacity var(--dur-mid) var(--ease-out), transform var(--dur-mid) var(--ease-out);
+  transition: opacity var(--dur-mid) var(--ease-out), transform var(--dur-mid) var(--ease-out), visibility 0s linear var(--dur-mid);
 }
 
 body.voyage-active:not(.hero-visible) .telemetry-hud {
   opacity: 1;
+  visibility: visible;
   transform: translateY(0);
   pointer-events: auto;
+  transition: opacity var(--dur-mid) var(--ease-out), transform var(--dur-mid) var(--ease-out), visibility 0s linear 0s;
 }
 
 body.hud-hidden .telemetry-hud,
 body.hud-hidden .stage-rail {
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
 }
 
@@ -500,19 +508,23 @@ body.hud-hidden .stage-rail {
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   opacity: 0;
+  visibility: hidden;
   transform: translateY(10px);
   pointer-events: none;
-  transition: opacity var(--dur-mid) var(--ease-out), transform var(--dur-mid) var(--ease-out);
+  transition: opacity var(--dur-mid) var(--ease-out), transform var(--dur-mid) var(--ease-out), visibility 0s linear var(--dur-mid);
 }
 
 body.voyage-active:not(.hero-visible) .field-notes {
   opacity: 1;
+  visibility: visible;
   transform: translateY(0);
   pointer-events: auto;
+  transition: opacity var(--dur-mid) var(--ease-out), transform var(--dur-mid) var(--ease-out), visibility 0s linear 0s;
 }
 
 body.notes-hidden .field-notes {
   opacity: 0;
+  visibility: hidden;
   transform: translateY(10px);
   pointer-events: none;
 }
@@ -589,33 +601,38 @@ body.notes-hidden .field-notes {
   color: var(--accent-blueshift);
 }
 
-/* 우측 6구간 네비게이션 레일 */
+/* 우측 6구간 네비게이션 레일 (상단 배치로 우하단 해설 카드와 겹침 방지) */
 .stage-rail {
   position: fixed;
   right: 22px;
-  top: 50%;
-  transform: translateY(-50%);
+  top: 84px;
+  transform: none;
   z-index: 32;
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
-  transition: opacity var(--dur-mid) var(--ease-out);
+  transition: opacity var(--dur-mid) var(--ease-out), visibility 0s linear var(--dur-mid);
 }
 
 body.voyage-active:not(.hero-visible) .stage-rail {
   opacity: 1;
+  visibility: visible;
   pointer-events: auto;
+  transition: opacity var(--dur-mid) var(--ease-out), visibility 0s linear 0s;
 }
 
 /* 계기판(H)·해설(I) 숨김이 항해 중 표시 규칙보다 우선하도록 동일 명시도 + 후순위로 재선언 */
 body.voyage-active.hud-hidden:not(.hero-visible) .telemetry-hud,
 body.voyage-active.hud-hidden:not(.hero-visible) .stage-rail {
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
 }
 
 /* 해설(I)은 계기판(H)과 독립: notes-hidden 만 해설 카드를 숨김 */
 body.voyage-active.notes-hidden:not(.hero-visible) .field-notes {
   opacity: 0;
+  visibility: hidden;
   transform: translateY(10px);
   pointer-events: none;
 }
@@ -627,7 +644,7 @@ body.voyage-active.notes-hidden:not(.hero-visible) .field-notes {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 14px;
+  gap: 10px;
 }
 
 .stage-rail-btn {
@@ -702,6 +719,10 @@ body.voyage-active.notes-hidden:not(.hero-visible) .field-notes {
   opacity: 0;
   pointer-events: none;
   transition: opacity 240ms var(--ease-out);
+}
+
+.singularity-overlay[hidden] {
+  display: none;
 }
 
 .singularity-overlay.is-visible {
@@ -785,23 +806,41 @@ body.voyage-active.notes-hidden:not(.hero-visible) .field-notes {
 
 /* 태블릿 반응형 */
 @media (max-width: 1024px) {
+  .stage-rail {
+    top: 68px;
+    right: 16px;
+  }
+
+  .stage-rail-list {
+    gap: 4px;
+  }
+
+  .stage-rail-btn {
+    padding: 2px 0;
+  }
+
   .field-notes {
-    right: 52px;
-    width: min(340px, calc(100vw - 380px));
+    right: 16px;
+    bottom: 16px;
+    width: min(360px, calc(100vw - 360px));
     min-width: 260px;
+    max-height: calc(100vh - 300px);
+    overflow-y: auto;
+    padding: 16px 18px;
   }
 
   .telemetry-hud {
     width: min(310px, calc(100vw - 48px));
     left: 20px;
+    bottom: 16px;
   }
 }
 
-/* 모바일 반응형 (390x844 포함) */
+/* 모바일 반응형 (390x844 · 412x915 포함) */
 @media (max-width: 768px) {
   .topbar {
-    padding: 12px 14px;
-    gap: 8px;
+    padding: 8px 12px;
+    gap: 6px;
   }
 
   .brand {
@@ -809,12 +848,23 @@ body.voyage-active.notes-hidden:not(.hero-visible) .field-notes {
   }
 
   .topbar-controls {
-    gap: 10px;
+    gap: 6px;
   }
 
   .control-switch {
+    min-height: 36px;
+    padding: 6px 8px;
     gap: 5px;
+    border-radius: 999px;
+    border: 1px solid var(--border-hairline);
+    background: rgba(255, 255, 255, 0.04);
     font-size: var(--text-sm);
+  }
+
+  .control-switch[aria-checked="true"] {
+    border-color: var(--accent-plasma);
+    background: rgba(245, 158, 61, 0.16);
+    color: var(--text-primary);
   }
 
   .switch-dot {
@@ -849,7 +899,7 @@ body.voyage-active.notes-hidden:not(.hero-visible) .field-notes {
 
   /* 모바일 텔레메트리 HUD: 헤더 아래 슬림 2열 스트립 */
   .telemetry-hud {
-    top: 56px;
+    top: 60px;
     left: 12px;
     right: 12px;
     bottom: auto;
@@ -896,17 +946,23 @@ body.voyage-active.notes-hidden:not(.hero-visible) .field-notes {
     bottom: max(12px, env(safe-area-inset-bottom));
     width: auto;
     min-width: 0;
-    padding: 14px 16px;
+    max-height: none;
+    overflow-y: visible;
+    padding: 10px 14px;
     border-radius: 12px;
   }
 
   .field-notes-header {
     margin-bottom: 0;
+    min-height: 40px;
+    cursor: pointer;
   }
 
   .sheet-toggle {
     display: inline-flex;
     align-items: center;
+    min-height: 36px;
+    padding: 6px 10px;
   }
 
   .field-notes-body {
@@ -920,9 +976,11 @@ body.voyage-active.notes-hidden:not(.hero-visible) .field-notes {
     display: block;
   }
 
-  /* 모바일 Stage Rail: 라벨 숨기고 우측 미니 점만 유지 */
+  /* 모바일 Stage Rail: HUD 아래·해설 위 분리 + 38x38 터치 영역, 해설 확장 시 숨김 */
   .stage-rail {
-    right: 10px;
+    top: 208px;
+    right: 4px;
+    transform: none;
   }
 
   .stage-rail-label {
@@ -930,17 +988,30 @@ body.voyage-active.notes-hidden:not(.hero-visible) .field-notes {
   }
 
   .stage-rail-list {
-    gap: 12px;
+    gap: 2px;
+  }
+
+  .stage-rail-btn {
+    min-width: 38px;
+    min-height: 38px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  body.voyage-active.mobile-notes-open:not(.hero-visible) .stage-rail {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
   }
 }
 
-@media (max-width: 400px) {
+@media (max-width: 520px) {
   .topbar {
-    padding: 10px 12px;
+    padding: 8px 10px;
   }
 
   .topbar-controls {
-    gap: 8px;
+    gap: 5px;
   }
 
   .switch-dot {
@@ -948,12 +1019,8 @@ body.voyage-active.notes-hidden:not(.hero-visible) .field-notes {
   }
 
   .control-switch {
-    padding: 4px 6px;
-    border-bottom: 2px solid transparent;
-  }
-
-  .control-switch[aria-checked="true"] {
-    border-bottom-color: var(--accent-plasma);
+    min-height: 38px;
+    padding: 6px 9px;
   }
 }
 

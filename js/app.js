@@ -30,7 +30,9 @@
     var hudShipTime = document.getElementById('hud-ship-time');
     var hudEarthTime = document.getElementById('hud-earth-time');
 
+    var telemetryHud = document.getElementById('telemetry-hud');
     var fieldNotes = document.getElementById('field-notes');
+    var fieldNotesHeader = fieldNotes ? fieldNotes.querySelector('.field-notes-header') : null;
     var fieldNotesBody = document.getElementById('field-notes-body');
     var mobileNotesToggle = document.getElementById('mobile-notes-toggle');
     var stageTitle = document.getElementById('stage-title');
@@ -39,6 +41,7 @@
     var stageFormula = document.getElementById('stage-formula');
     var photonStatus = document.getElementById('photon-status');
 
+    var stageRail = document.getElementById('stage-rail');
     var stageRailList = document.getElementById('stage-rail-list');
     var stageAnnouncer = document.getElementById('stage-announcer');
 
@@ -173,11 +176,33 @@
       scrollToProgress(anchor);
     }
 
+    function setElementInert(el, isHidden) {
+      if (!el) return;
+      el.inert = Boolean(isHidden);
+      el.setAttribute('aria-hidden', isHidden ? 'true' : 'false');
+      if (isHidden && document.activeElement && el.contains(document.activeElement)) {
+        document.activeElement.blur();
+      }
+    }
+
+    function syncOverlayInert() {
+      var heroShown = !heroOverlay.classList.contains('is-hidden');
+      var inVoyagePanels = state.voyageStarted && !heroShown && !state.singularityVisible;
+      var mobileNotesOpen = window.innerWidth <= 768 && state.notesVisible && fieldNotes.classList.contains('is-expanded');
+
+      setElementInert(heroOverlay, !heroShown);
+      setElementInert(telemetryHud, !(inVoyagePanels && state.hudVisible));
+      setElementInert(fieldNotes, !(inVoyagePanels && state.notesVisible));
+      setElementInert(stageRail, !(inVoyagePanels && state.hudVisible && !mobileNotesOpen));
+      setElementInert(singularityOverlay, !state.singularityVisible);
+    }
+
     function activateVoyage() {
       state.returningToOrbit = false;
       if (!state.voyageStarted) {
         state.voyageStarted = true;
         document.body.classList.add('voyage-active');
+        syncOverlayInert();
       }
     }
 
@@ -290,11 +315,13 @@
         summaryEarthTime.textContent = physics.formatEarthClock(state.earthSeconds);
         summaryMaxDilation.textContent = physics.formatDilation(state.maxDilation, false);
         singularityOverlay.hidden = false;
+        syncOverlayInert();
         window.requestAnimationFrame(function () {
           singularityOverlay.classList.add('is-visible');
         });
       } else {
         singularityOverlay.classList.remove('is-visible');
+        syncOverlayInert();
         window.setTimeout(function () {
           if (!state.singularityVisible) {
             singularityOverlay.hidden = true;
@@ -322,6 +349,7 @@
       state.maxDilation = 1.01;
       state.wasInsideHorizon = false;
       document.body.classList.remove('voyage-active');
+      syncOverlayInert();
       renderer.clearPhotons();
       state.targetSteerX = 0;
       state.targetSteerY = 0;
@@ -343,7 +371,10 @@
     toggleNotesBtn.addEventListener('click', function () {
       state.notesVisible = !state.notesVisible;
       document.body.classList.toggle('notes-hidden', !state.notesVisible);
+      document.body.classList.toggle('mobile-notes-open', state.notesVisible && fieldNotes.classList.contains('is-expanded'));
       setSwitchState(toggleNotesBtn, state.notesVisible);
+      syncOverlayInert();
+      if (ship) ship.relayout(false);
     });
 
     toggleMotionBtn.addEventListener('click', function () {
@@ -355,13 +386,28 @@
       state.hudVisible = !state.hudVisible;
       document.body.classList.toggle('hud-hidden', !state.hudVisible);
       setSwitchState(toggleHudBtn, state.hudVisible);
+      syncOverlayInert();
+      if (ship) ship.relayout(false);
     });
 
-    mobileNotesToggle.addEventListener('click', function () {
+    function toggleMobileNotesSheet() {
       var expanded = fieldNotes.classList.toggle('is-expanded');
+      document.body.classList.toggle('mobile-notes-open', state.notesVisible && expanded);
       mobileNotesToggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
       mobileNotesToggle.textContent = expanded ? '접기' : '펼치기';
-    });
+      syncOverlayInert();
+      if (ship) ship.relayout(false);
+    }
+
+    mobileNotesToggle.addEventListener('click', toggleMobileNotesSheet);
+
+    if (fieldNotesHeader) {
+      fieldNotesHeader.addEventListener('click', function (e) {
+        if (window.innerWidth > 768) return;
+        if (e.target && e.target.closest && e.target.closest('#mobile-notes-toggle')) return;
+        toggleMobileNotesSheet();
+      });
+    }
 
     // 스크롤 추적
     function syncScrollOverlayClasses(p) {
@@ -369,6 +415,7 @@
       topbar.classList.toggle('is-scrolled', p > 0.02);
       heroOverlay.classList.toggle('is-hidden', !heroVisible);
       document.body.classList.toggle('hero-visible', heroVisible);
+      syncOverlayInert();
     }
 
     window.addEventListener(
@@ -452,10 +499,12 @@
       var scrolled = Math.abs((window.scrollY || window.pageYOffset || 0) - start.scrollY);
       if (moved >= 12 || scrolled >= 4) return;
       if (state.stageIndex === 2) {
-        // Stage 3 광자 실험: 클릭은 광자 발사 전용. 단, 블랙홀 그림자 한가운데(광자가 발사되지 않는 영역,
-        // renderer.spawnPhoton 의 rsPx*1.3 과 동일) 짧은 탭만 블랙홀 쪽 전진으로 사용
+        // Stage 3 광자 실험: 클릭은 광자 발사 전용. 단, 블랙홀 그림자 안쪽(광자가 발사되지 않는 영역,
+        // renderer.getShadowRadius() * 1.02 와 동일) 짧은 탭만 블랙홀 쪽 전진으로 사용
         var bh = renderer.getCenter ? renderer.getCenter() : null;
-        var coreR = Math.min(window.innerWidth || 1, window.innerHeight || 1) * 0.078 * 1.3;
+        var coreR = renderer.getShadowRadius
+          ? renderer.getShadowRadius() * 1.02
+          : Math.min(window.innerWidth || 1, window.innerHeight || 1) * 0.078 * 1.3;
         if (bh && Math.hypot(e.clientX - bh.x, e.clientY - bh.y) < coreR) {
           scrollToProgress(state.targetProgress + 0.09);
         }
@@ -539,6 +588,7 @@
 
     window.addEventListener('resize', function () {
       renderer.resize();
+      syncOverlayInert();
     });
 
     if (reducedMediaQuery.addEventListener) {
@@ -674,12 +724,14 @@
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'hidden') {
         state.paused = true;
+        audio.setPaused(true);
         if (rafId !== null) {
           window.cancelAnimationFrame(rafId);
           rafId = null;
         }
       } else {
         state.paused = false;
+        audio.setPaused(false);
         lastFrameMs = 0;
         rafId = window.requestAnimationFrame(tick);
       }
@@ -717,6 +769,7 @@
         suck: Number(state.suck.toFixed(3)),
         camRollDeg: Number((state.camRoll * 180 / Math.PI).toFixed(2)),
         blackholeCenter: renderer.getCenter ? renderer.getCenter() : null,
+        shadowRadius: renderer.getShadowRadius ? Number(renderer.getShadowRadius().toFixed(1)) : null,
         audio: audio.getDiagnostics ? audio.getDiagnostics() : null,
         notesVisible: state.notesVisible,
         hudVisible: state.hudVisible,

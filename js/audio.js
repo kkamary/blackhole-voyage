@@ -65,6 +65,7 @@
     var hiddenPaused = false;
     var timer = null;
     var suspendTimer = null;
+    var activeVibLinks = 0;
 
     var step = 0;
     var chordCounter = 0;
@@ -246,17 +247,37 @@
         [3, 0.12, 'sine', 0],
         [4, 0.05, 'triangle', 0]
       ];
+      // 화음 음표 단위 중간 비브라토 노드로 묶어 종료 시 vibratoDepth 팬아웃 누수 방지
+      var vibGate = ctx.createGain();
+      vibGate.gain.value = 1;
+      vibratoDepth.connect(vibGate);
+      activeVibLinks += 1;
+
       var stopAt = t + Math.max(attack, dur) + release + 0.1;
+      var cleaned = false;
+      function cleanupPadNote() {
+        if (cleaned) return;
+        cleaned = true;
+        activeVibLinks = Math.max(0, activeVibLinks - 1);
+        try { vibratoDepth.disconnect(vibGate); } catch (e) {}
+        try { vibGate.disconnect(); } catch (e) {}
+        try { env.disconnect(); } catch (e) {}
+        try { panner.disconnect(); } catch (e) {}
+      }
+
       for (var i = 0; i < partials.length; i++) {
         var o = ctx.createOscillator();
         o.type = partials[i][2];
         o.frequency.value = f * partials[i][0];
         o.detune.value = partials[i][3];
-        vibratoDepth.connect(o.detune);
+        vibGate.connect(o.detune);
         var g = ctx.createGain();
         g.gain.value = partials[i][1];
         o.connect(g);
         g.connect(env);
+        if (i === 0) {
+          o.onended = cleanupPadNote;
+        }
         o.start(t);
         o.stop(stopAt);
       }
@@ -272,7 +293,7 @@
       env.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(1.2, dur) + 2.2);
       env.connect(pedalBus);
       var stopAt = t + Math.max(1.2, dur) + 2.3;
-      [[0.5, 0.9], [1, 0.6], [1.5, 0.12]].forEach(function (p) {
+      [[0.5, 0.9], [1, 0.6], [1.5, 0.12]].forEach(function (p, idx) {
         var o = ctx.createOscillator();
         o.type = 'sine';
         o.frequency.value = f * p[0];
@@ -280,6 +301,11 @@
         g.gain.value = p[1];
         o.connect(g);
         g.connect(env);
+        if (idx === 0) {
+          o.onended = function () {
+            try { env.disconnect(); } catch (e) {}
+          };
+        }
         o.start(t);
         o.stop(stopAt);
       });
@@ -313,6 +339,12 @@
         g.gain.value = partials[i][1];
         o.connect(g);
         g.connect(env);
+        if (i === 0) {
+          o.onended = function () {
+            try { env.disconnect(); } catch (e) {}
+            try { panner.disconnect(); } catch (e) {}
+          };
+        }
         o.start(t);
         o.stop(stopAt);
       }
@@ -381,6 +413,13 @@
       }
     }
 
+    function clearSuspendTimer() {
+      if (suspendTimer) {
+        global.clearTimeout(suspendTimer);
+        suspendTimer = null;
+      }
+    }
+
     // ── 공개 API ──
     function setEnabled(nextState) {
       if (nextState) {
@@ -388,61 +427,59 @@
           enabled = false;
           return false;
         }
-        if (suspendTimer) {
-          global.clearTimeout(suspendTimer);
-          suspendTimer = null;
-        }
+        clearSuspendTimer();
         enabled = true;
         var resumed = ctx.state === 'suspended' && !hiddenPaused ? ctx.resume() : null;
         var now = ctx.currentTime;
         masterGain.gain.cancelScheduledValues(now);
         masterGain.gain.setValueAtTime(Math.max(0.0001, masterGain.gain.value), now);
         masterGain.gain.setTargetAtTime(0.42, now, 0.6);
+        var maybeStart = function () {
+          if (enabled && !hiddenPaused) startScheduler();
+        };
         if (resumed && resumed.then) {
-          resumed.then(startScheduler, startScheduler);
+          resumed.then(maybeStart, maybeStart);
         } else {
-          startScheduler();
+          maybeStart();
         }
         return true;
       }
 
       enabled = false;
+      clearSuspendTimer();
       if (ctx && masterGain) {
         var stopTime = ctx.currentTime;
         masterGain.gain.cancelScheduledValues(stopTime);
         masterGain.gain.setValueAtTime(Math.max(0.0001, masterGain.gain.value), stopTime);
         masterGain.gain.setTargetAtTime(0.0001, stopTime, 0.25);
         stopScheduler();
-        // 페이드아웃 후 오디오 장치 해제 (CPU 절약)
+        // 페이드아웃 후 오디오 장치 해제 (CPU 절약, 재활성·탭전환과 경합 방지)
         suspendTimer = global.setTimeout(function () {
           suspendTimer = null;
-          if (!enabled && ctx && ctx.state === 'running') ctx.suspend();
+          if (!enabled && !hiddenPaused && ctx && ctx.state === 'running') ctx.suspend();
         }, 1600);
       }
       return false;
     }
 
-    // 탭 비활성화 시 일시정지 / 복귀 시 재개
+    // 탭 비활성화 시 일시정지 / 복귀 시 재개 (app.js 단일 visibilitychange에서 호출)
     function setPaused(paused) {
       hiddenPaused = !!paused;
       if (!ctx) return;
       if (hiddenPaused) {
+        clearSuspendTimer();
+        stopScheduler();
         if (ctx.state === 'running') ctx.suspend();
       } else if (enabled) {
+        clearSuspendTimer();
         var r = ctx.resume();
         var restart = function () {
-          nextStepTime = ctx.currentTime + 0.08;
-          pump();
+          if (!enabled || hiddenPaused) return;
+          startScheduler();
         };
         if (r && r.then) r.then(restart, restart);
         else restart();
       }
-    }
-
-    if (global.document && global.document.addEventListener) {
-      global.document.addEventListener('visibilitychange', function () {
-        setPaused(global.document.visibilityState === 'hidden');
-      });
     }
 
     // progress 0~1, 지평선 내부 여부, 구간 인덱스(0~5), 시간 지연 배율, 특이점 완주 여부
@@ -512,7 +549,8 @@
           bpm: Math.round(params.bpm),
           tension: params.tension,
           step: step,
-          chord: chordCounter
+          chord: chordCounter,
+          activeVibLinks: activeVibLinks
         };
       }
     };

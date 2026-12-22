@@ -155,10 +155,10 @@ vec4 sampleAccretionDisk(vec3 hitPos, vec3 rayDir, float rotTime, float diskBoos
   float outerEdge = 1.0 - smoothstep(rOut - 2.6, rOut, r);
   float radialEnvelope = innerEdge * outerEdge * pow(1.0 - radialT, 1.15);
 
-  // 케플러식 차등 회전 + 나선 필라멘트 노이즈
+  // 케플러식 차등 회전 + 나선 필라멘트 노이즈 (전면 왼→오 회전: 시계방향, 내측이 앞서는 후행 나선)
   float angle = atan(hitPos.z, hitPos.x);
   float omega = 1.65 / pow(max(r, 1.0), 1.35);
-  float swirlAngle = angle - rotTime * omega + log(max(r, 1.0)) * 2.9;
+  float swirlAngle = angle + rotTime * omega - log(max(r, 1.0)) * 2.9;
 
   vec2 polarA = vec2(cos(swirlAngle), sin(swirlAngle)) * (r * 0.52);
   vec2 polarB = vec2(cos(swirlAngle * 2.0 + 1.3), sin(swirlAngle * 2.0 + 1.3)) * (r * 0.92);
@@ -169,8 +169,8 @@ vec4 sampleAccretionDisk(vec3 hitPos, vec3 rayDir, float rotTime, float diskBoos
   float rings = 0.62 + 0.38 * sin(r * 4.4 - rotTime * 0.7 + streak * 3.8);
   float density = radialEnvelope * (0.38 + 0.82 * streak) * (0.72 + 0.38 * fine) * rings;
 
-  // 접선 회전 속도 벡터 (반시계 회전: 좌측 접근 -> 밝은 도플러 비밍)
-  vec3 tangent = normalize(vec3(-hitPos.z, 0.0, hitPos.x));
+  // 접선 회전 속도 벡터 (전면 왼→오 회전: 좌측 접근 -> 밝은 백열 도플러 비밍, 우측 후퇴 -> 적색편이)
+  vec3 tangent = normalize(vec3(hitPos.z, 0.0, -hitPos.x));
   float beta = clamp(sqrt(0.75 / max(r, 1.1)), 0.12, 0.62);
   float cosTheta = dot(tangent, normalize(rayDir));
   float gamma = inversesqrt(max(1.0 - beta * beta, 0.15));
@@ -295,8 +295,8 @@ void main() {
     float stage2Focus = smoothstep(0.10, 0.26, u_progress) * (1.0 - smoothstep(0.45, 0.62, u_progress));
     float basePitch = mix(0.21, 0.31, stage2Focus) + mix(0.0, -0.14, smoothstep(0.42, 0.74, u_progress));
     float pitch = clamp(basePitch + u_mouse.y * mix(0.16, 0.36, stage2Focus), -0.58, 0.68);
-    // u_sweepYaw: 강착원반 휩쓸림으로 누적된 궤도 공전각 (원반 회전 방향 = yaw 감소)
-    float yaw = u_mouse.x * 0.28 + u_steer.x * 0.45 - u_sweepYaw + sin(rotTime * 0.08) * 0.03 * (1.0 - u_reducedMotion);
+    // u_sweepYaw: 강착원반 휩쓸림으로 누적된 궤도 공전각 (원반 전면 왼→오 회전 방향 = yaw 증가)
+    float yaw = u_mouse.x * 0.28 + u_steer.x * 0.45 + u_sweepYaw + sin(rotTime * 0.08) * 0.03 * (1.0 - u_reducedMotion);
 
     vec3 camPos = vec3(
       sin(yaw) * cos(pitch),

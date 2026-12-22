@@ -54,7 +54,7 @@
   </section>
 
   <!-- 실시간 상대론적 텔레메트리 HUD -->
-  <aside id="telemetry-hud" class="telemetry-hud" aria-label="실시간 상대론적 항해 계기판">
+  <aside id="telemetry-hud" class="telemetry-hud" aria-label="실시간 상대론적 항해 계기판" aria-hidden="true" inert>
     <dl class="telemetry-grid">
       <div class="telemetry-item">
         <dt class="telemetry-label">중심 거리</dt>
@@ -89,7 +89,7 @@
   </aside>
 
   <!-- 현재 구간 과학 해설 패널 -->
-  <aside id="field-notes" class="field-notes" aria-label="구간별 과학 해설">
+  <aside id="field-notes" class="field-notes" aria-label="구간별 과학 해설" aria-hidden="true" inert>
     <div class="field-notes-header">
       <h2 id="stage-title" class="stage-title">외곽 관측 궤도</h2>
       <button type="button" id="mobile-notes-toggle" class="sheet-toggle" aria-expanded="false" aria-controls="field-notes-body">펼치기</button>
@@ -103,12 +103,12 @@
   </aside>
 
   <!-- 우측 6구간 네비게이션 레일 -->
-  <nav id="stage-rail" class="stage-rail" aria-label="항해 구간 이동">
+  <nav id="stage-rail" class="stage-rail" aria-label="항해 구간 이동" aria-hidden="true" inert>
     <ol id="stage-rail-list" class="stage-rail-list"></ol>
   </nav>
 
   <!-- Stage 6 특이점 도달 완주 오버레이 -->
-  <section id="singularity-overlay" class="singularity-overlay" aria-label="항해 완주 요약" hidden>
+  <section id="singularity-overlay" class="singularity-overlay" aria-label="항해 완주 요약" aria-hidden="true" hidden inert>
     <div class="singularity-content">
       <h2 class="singularity-title">특이점에 도달했습니다</h2>
       <p class="singularity-copy">시공간의 곡률이 무한대로 수렴하는 지점입니다. 외곽 궤도로 돌아가 블랙홀의 물리 법칙을 다시 탐험할 수 있습니다.</p>

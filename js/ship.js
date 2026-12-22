@@ -145,6 +145,7 @@
     var lastProgress = null;
     var visible = false;
     var faded = false;
+    var sheetHidden = false;
     var reduced = null;
     var cache = {};
     var resetDone = true;
@@ -173,23 +174,26 @@
       var cls = document.body.classList;
       var hudShown = !cls.contains('hud-hidden');
       var notesShown = !cls.contains('notes-hidden');
-      var margin = 20;
+      var margin = vw <= 1024 ? 12 : 20;
       var cx = vw / 2;
       var bottomGap;
 
       if (vw <= 768) {
-        // 모바일: 하단 접이식 해설 시트 위 중앙
-        if (notesShown && notes) {
-          bottomGap = vh - notes.getBoundingClientRect().top + 54;
+        // 모바일: 해설 시트가 펼쳐져 중앙 그림자 영역까지 올라오면 우주선을 은은히 숨겨 겹침 방지
+        var notesExpanded = notesShown && notes && notes.classList.contains('is-expanded');
+        sheetHidden = Boolean(notesExpanded);
+        if (notesShown && notes && !notesExpanded) {
+          bottomGap = Math.min(vh - notes.getBoundingClientRect().top + 28, Math.round(vh * 0.34));
         } else {
-          // 해설 숨김(기본)에도 해설 바가 있을 때와 같은 높이(≈ 하단 16%) 유지
           bottomGap = 122;
         }
         layout.mode = 'mobile';
       } else {
+        sheetHidden = false;
         var hudRect = hudShown && hud ? hud.getBoundingClientRect() : null;
         var notesRect = notesShown && notes ? notes.getBoundingClientRect() : null;
         var rightLimit = hudShown && rail ? rail.getBoundingClientRect().left : vw;
+        var gapBottom = Math.min(132, Math.round(vh * 0.16));
         var candidates = [];
 
         function addCandidate(mode, minX, maxX, gap) {
@@ -206,31 +210,44 @@
           'gap',
           (hudRect ? hudRect.right : 0) + margin,
           (notesRect ? notesRect.left : rightLimit) - margin,
-          132
+          gapBottom
         );
-        // 좁은 화면: 해설 카드 왼쪽 영역에서 HUD 위
+        // 좁은 화면: 카드 위 후보가 클램핑 때문에 카드와 겹치면(vh - rect.top + 8 미만) 제외
+        var maxAboveGap = Math.round(vh * 0.36);
         if (hudRect) {
-          addCandidate('above-hud', margin, (notesRect ? notesRect.left : rightLimit) - margin, vh - hudRect.top + 18);
-        }
-        // 좁은 화면: HUD 오른쪽 영역에서 해설 카드 위
-        if (notesRect) {
-          addCandidate('above-notes', (hudRect ? hudRect.right : 0) + margin, rightLimit - margin, vh - notesRect.top + 18);
-        }
-        // 최후: 두 패널 모두의 위쪽 중앙
-        var topEdge = Math.min(hudRect ? hudRect.top : vh, notesRect ? notesRect.top : vh);
-        candidates.push({ mode: 'above', cx: vw / 2, gap: Math.max(132, vh - topEdge + 18) });
-
-        // 가장 낮은(하단에 가까운) 위치 우선, 같으면 화면 중앙에 가까운 쪽
-        var best = candidates[0];
-        for (var i = 1; i < candidates.length; i++) {
-          var c = candidates[i];
-          if (c.gap < best.gap - 0.5 || (Math.abs(c.gap - best.gap) <= 0.5 && Math.abs(c.cx - vw / 2) < Math.abs(best.cx - vw / 2))) {
-            best = c;
+          var aboveHudMin = vh - hudRect.top + 8;
+          var aboveHudGap = Math.min(vh - hudRect.top + 18, maxAboveGap);
+          if (aboveHudGap >= aboveHudMin) {
+            addCandidate('above-hud', margin, (notesRect ? notesRect.left : rightLimit) - margin, aboveHudGap);
           }
         }
-        cx = best.cx;
-        bottomGap = best.gap;
-        layout.mode = best.mode;
+        if (notesRect) {
+          var aboveNotesMin = vh - notesRect.top + 8;
+          var aboveNotesGap = Math.min(vh - notesRect.top + 18, maxAboveGap);
+          if (aboveNotesGap >= aboveNotesMin) {
+            addCandidate('above-notes', (hudRect ? hudRect.right : 0) + margin, rightLimit - margin, aboveNotesGap);
+          }
+        }
+
+        if (candidates.length === 0) {
+          // 안전한 비겹침 하단 공간이 없으면(좁은 폭 × 낮은 높이) 모바일 해설 확장과 동일하게 은은히 숨김
+          sheetHidden = true;
+          cx = vw / 2;
+          bottomGap = gapBottom;
+          layout.mode = 'hidden';
+        } else {
+          // 가장 낮은(하단에 가까운) 위치 우선, 같으면 화면 중앙에 가까운 쪽
+          var best = candidates[0];
+          for (var i = 1; i < candidates.length; i++) {
+            var c = candidates[i];
+            if (c.gap < best.gap - 0.5 || (Math.abs(c.gap - best.gap) <= 0.5 && Math.abs(c.cx - vw / 2) < Math.abs(best.cx - vw / 2))) {
+              best = c;
+            }
+          }
+          cx = best.cx;
+          bottomGap = best.gap;
+          layout.mode = best.mode;
+        }
       }
 
       layout.w = w;
@@ -309,6 +326,7 @@
         relayoutTimer = 0.15;
         computeLayout();
       }
+      layer.classList.toggle('is-sheet-hidden', sheetHidden);
 
       var t = state.time;
       var p = state.progress;
@@ -436,6 +454,7 @@
         return {
           visible: visible,
           faded: faded,
+          sheetHidden: sheetHidden,
           mode: layout.mode,
           thrust: Number(thrust.toFixed(3)),
           spin: Number(spin.toFixed(1)),
